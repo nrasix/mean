@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <PackageReference Include="Aprillz.MewUI" Version="0.23.0" />
+    <ProjectReference Include="..\MewUI-Hotkeys\Nrasix.MewUI.Hotkeys.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -440,6 +440,7 @@ public sealed partial class AppView
 
         _settings = next;
         _provider = next.ProviderType;
+        _window.ApplyShortcut(next.MainShortcut);
         _isSettingsOpen = false;
         _draft = null;
         _recordingShortcut = false;

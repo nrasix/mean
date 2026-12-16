@@ -194,6 +194,8 @@ public sealed partial class AppView : Panel
         }
     }
 
+    public string MainShortcut => _settings.MainShortcut;
+
     public void FocusView()
     {
         Focus();

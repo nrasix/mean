@@ -8,6 +8,7 @@ namespace Mean;
 public sealed class TranslatorWindow : Window
 {
     private readonly AppView _view;
+    private readonly GlobalHotkey _hotkey = new();
     private readonly DispatcherTimer _dragCheckTimer;
     private bool _allowClose;
     private bool _shown;
@@ -26,6 +27,7 @@ public sealed class TranslatorWindow : Window
 
         _view = new AppView(this);
         Content = _view;
+        _hotkey.Apply(_view.MainShortcut, OnHotkey);
 
         _dragCheckTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(300));
         _dragCheckTimer.Tick += OnDragCheckTick;
@@ -126,8 +128,16 @@ public sealed class TranslatorWindow : Window
     {
         _dragCheckTimer.Stop();
         _dragCheckTimer.Dispose();
+        _hotkey.Dispose();
         _view.DisposeView();
     }
+
+    private void OnHotkey()
+    {
+        Application.Current.Dispatcher?.BeginInvoke(() => ToggleTranslator());
+    }
+
+    public void ApplyShortcut(string shortcut) => _hotkey.Apply(shortcut, OnHotkey);
 
     public void ShowTranslator()
     {
@@ -192,6 +202,7 @@ public sealed class TranslatorWindow : Window
     {
         _allowClose = true;
         _dragCheckTimer.Stop();
+        _hotkey.Dispose();
         _view.DisposeView();
     }
 }
