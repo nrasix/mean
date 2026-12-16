@@ -64,6 +64,8 @@ public static class Fonts
         }
 
         RegisterResource("Mean.Assets.Fonts.Inter.ttf", "Inter", value => Sans = value);
+        RegisterResource("Mean.Assets.Fonts.Inter-Medium.ttf", "Inter", _ => { });
+        RegisterResource("Mean.Assets.Fonts.Inter-SemiBold.ttf", "Inter", _ => { });
         RegisterResource("Mean.Assets.Fonts.GeistMono.ttf", "Geist Mono", value => Mono = value);
     }
 

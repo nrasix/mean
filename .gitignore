@@ -16,6 +16,7 @@ dist-ssr
 # .NET build output
 bin/
 obj/
+artifacts/
 *.user
 
 # Editor directories and files

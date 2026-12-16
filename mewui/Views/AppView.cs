@@ -507,7 +507,8 @@ public sealed partial class AppView : Panel
             return;
         }
 
-        var copied = Application.Current.PlatformServices.Clipboard?.TrySetText(value) == true;
+        var copied = Application.Current.PlatformServices.Clipboard?.TrySetText(value) == true ||
+            SystemClipboard.TrySetText(value);
         if (!copied)
         {
             ShowToast("Не удалось скопировать");

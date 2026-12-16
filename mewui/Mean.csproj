@@ -20,6 +20,8 @@
     <EmbeddedResource Include="Assets\icon.png" LogicalName="Mean.Assets.icon.png" />
     <EmbeddedResource Include="Assets\icon.ico" LogicalName="Mean.Assets.icon.ico" />
     <EmbeddedResource Include="Assets\Fonts\Inter.ttf" LogicalName="Mean.Assets.Fonts.Inter.ttf" />
+    <EmbeddedResource Include="Assets\Fonts\Inter-Medium.ttf" LogicalName="Mean.Assets.Fonts.Inter-Medium.ttf" />
+    <EmbeddedResource Include="Assets\Fonts\Inter-SemiBold.ttf" LogicalName="Mean.Assets.Fonts.Inter-SemiBold.ttf" />
     <EmbeddedResource Include="Assets\Fonts\GeistMono.ttf" LogicalName="Mean.Assets.Fonts.GeistMono.ttf" />
   </ItemGroup>
 
