@@ -145,6 +145,7 @@ public sealed partial class AppView : Panel
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             AcceptTab = false,
         };
+        _input.ClipboardService = SystemClipboard.Service;
         _input.TextChanged += OnInputTextChanged;
 
         Add(_input);
