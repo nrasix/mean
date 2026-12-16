@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Mean</RootNamespace>
+    <AssemblyName>mean</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aprillz.MewUI" Version="0.23.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\icon.png" LogicalName="Mean.Assets.icon.png" />
+    <EmbeddedResource Include="Assets\icon.ico" LogicalName="Mean.Assets.icon.ico" />
+    <EmbeddedResource Include="Assets\Fonts\Inter.ttf" LogicalName="Mean.Assets.Fonts.Inter.ttf" />
+    <EmbeddedResource Include="Assets\Fonts\GeistMono.ttf" LogicalName="Mean.Assets.Fonts.GeistMono.ttf" />
+  </ItemGroup>
+
+</Project>
