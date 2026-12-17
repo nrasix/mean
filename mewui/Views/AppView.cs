@@ -162,6 +162,12 @@ public sealed partial class AppView : Panel
         try
         {
             var actual = AutostartService.IsEnabled();
+            if (!actual && _settings.Autostart && AutostartService.HasStaleEntry()
+                && AutostartService.TrySet(true, out _))
+            {
+                actual = AutostartService.IsEnabled();
+            }
+
             if (actual != _settings.Autostart)
             {
                 _settings.Autostart = actual;
@@ -196,6 +202,14 @@ public sealed partial class AppView : Panel
     }
 
     public string MainShortcut => _settings.MainShortcut;
+
+    public void SetEffectiveShortcut(string shortcut)
+    {
+        if (!string.Equals(_settings.MainShortcut, shortcut, StringComparison.OrdinalIgnoreCase))
+        {
+            _settings.MainShortcut = shortcut;
+        }
+    }
 
     public void FocusView()
     {

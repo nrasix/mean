@@ -21,13 +21,35 @@ public sealed class TranslatorWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         StartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Palette.Surface;
+        Padding = new Thickness(0);
 
         Icon = LoadIcon();
 
         _view = new AppView(this);
-        Content = _view;
         _hotkey.Apply(_view.MainShortcut, OnHotkey);
+        if (_hotkey.ActiveShortcut is { } activeShortcut)
+        {
+            _view.SetEffectiveShortcut(activeShortcut);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            AllowsTransparency = true;
+            Background = Color.Transparent;
+            Content = new Border
+            {
+                CornerRadius = 10,
+                Background = Palette.Surface,
+                Padding = new Thickness(0),
+                ClipToBounds = true,
+                Child = _view,
+            };
+        }
+        else
+        {
+            Background = Palette.Surface;
+            Content = _view;
+        }
 
         _dragCheckTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(300));
         _dragCheckTimer.Tick += OnDragCheckTick;
@@ -44,7 +66,7 @@ public sealed class TranslatorWindow : Window
     {
         try
         {
-            using var stream = typeof(TranslatorWindow).Assembly.GetManifestResourceStream("Mean.Assets.icon.png");
+            using var stream = typeof(TranslatorWindow).Assembly.GetManifestResourceStream("Mean.Assets.icon.ico");
             if (stream is null)
             {
                 return null;
@@ -137,7 +159,14 @@ public sealed class TranslatorWindow : Window
         Application.Current.Dispatcher?.BeginInvoke(() => ToggleTranslator());
     }
 
-    public void ApplyShortcut(string shortcut) => _hotkey.Apply(shortcut, OnHotkey);
+    public void ApplyShortcut(string shortcut)
+    {
+        _hotkey.Apply(shortcut, OnHotkey);
+        if (_hotkey.ActiveShortcut is { } activeShortcut)
+        {
+            _view.SetEffectiveShortcut(activeShortcut);
+        }
+    }
 
     public void ShowTranslator()
     {

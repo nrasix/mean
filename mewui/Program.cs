@@ -86,7 +86,7 @@ internal static class Program
                 .Separator()
                 .Item(exitCommand);
 
-            var iconBytes = LoadResource("Mean.Assets.icon.png");
+            var iconBytes = LoadResource("Mean.Assets.icon.ico");
             var tray = new TrayIcon
             {
                 Icon = iconBytes is null ? null : IconSource.FromBytes(iconBytes),

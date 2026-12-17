@@ -124,11 +124,51 @@ public static class AutostartService
         File.WriteAllText(path, desktop, new UTF8Encoding(false));
     }
 
-    private static bool WindowsIsEnabled()
+    public static bool HasStaleEntry()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            return WindowsReadCommand() is not null && !WindowsIsEnabled();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? WindowsReadCommand()
     {
         var size = 0;
-        var result = RegGetValueW(HkeyCurrentUser, WinRunKey, WinValueName, RrfRtRegSz, out _, null, ref size);
-        return result == 0 && size > 0;
+        if (RegGetValueW(HkeyCurrentUser, WinRunKey, WinValueName, RrfRtRegSz, out _, null, ref size) != 0
+            || size <= 2)
+        {
+            return null;
+        }
+
+        var buffer = new byte[size];
+        if (RegGetValueW(HkeyCurrentUser, WinRunKey, WinValueName, RrfRtRegSz, out _, buffer, ref size) != 0)
+        {
+            return null;
+        }
+
+        return Encoding.Unicode.GetString(buffer, 0, Math.Max(0, Math.Min(size, buffer.Length) - 2)).Trim();
+    }
+
+    private static bool WindowsIsEnabled()
+    {
+        var exe = ExecutablePath();
+        if (string.IsNullOrWhiteSpace(exe))
+        {
+            return false;
+        }
+
+        var command = WindowsReadCommand();
+        return string.Equals(command, $"\"{exe}\" --background", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool WindowsSet(bool enabled, out string? error)
