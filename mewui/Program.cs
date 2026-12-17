@@ -90,7 +90,7 @@ internal static class Program
             var tray = new TrayIcon
             {
                 Icon = iconBytes is null ? null : IconSource.FromBytes(iconBytes),
-                ToolTipText = "Mean — переводчик",
+                ToolTipText = "mean",
                 ContextMenu = menu,
                 Command = toggleCommand,
             };
