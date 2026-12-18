@@ -19,6 +19,7 @@ public sealed partial class AppView : Panel
     private const double ContentY = 58;
     private const double LeftWidth = 380;
     private const double HeaderHeight = 36;
+    private const double InputFontSize = 19;
     private const double InputTop = ContentY + HeaderHeight;
     private const double ResultContentX = LeftWidth + 16;
     private const double ResultContentWidth = WindowWidth - LeftWidth - 32;
@@ -134,7 +135,7 @@ public sealed partial class AppView : Panel
             CornerRadius = 0,
             Padding = new Thickness(16, 0, 16, 16),
             FontFamily = Fonts.Sans,
-            FontSize = 19,
+            FontSize = InputFontSize,
             Foreground = Palette.Ink,
             Placeholder = "Введите текст…",
             PlaceholderForeground = Palette.Zinc500,
@@ -266,6 +267,7 @@ public sealed partial class AppView : Panel
         }
 
         _text = value;
+        ClearTranslationSelection();
         RestartDebounce();
         InvalidateVisual();
     }
@@ -280,6 +282,7 @@ public sealed partial class AppView : Panel
         }
 
         _text = value;
+        ClearTranslationSelection();
         if (debounce)
         {
             RestartDebounce();
@@ -319,6 +322,7 @@ public sealed partial class AppView : Panel
             _targetLangUsed = null;
             _selectedIndex = -1;
             _resultScroll = 0;
+            ClearTranslationSelection();
             StopAnim();
             InvalidateVisual();
             return;
@@ -345,6 +349,7 @@ public sealed partial class AppView : Panel
             _targetLangUsed = effectiveTarget;
             _selectedIndex = -1;
             _resultScroll = 0;
+            ClearTranslationSelection();
         }
         catch (Exception ex)
         {
@@ -361,6 +366,7 @@ public sealed partial class AppView : Panel
             _targetLangUsed = null;
             _selectedIndex = -1;
             _resultScroll = 0;
+            ClearTranslationSelection();
         }
         finally
         {
@@ -385,6 +391,7 @@ public sealed partial class AppView : Panel
         _selectedIndex = -1;
         _resultScroll = 0;
         _resultMaxScroll = 0;
+        ClearTranslationSelection();
         StopAnim();
     }
 
@@ -667,6 +674,13 @@ public sealed partial class AppView : Panel
             return;
         }
 
+        if (ctrl && e.Key == Key.A && !_input.IsFocused && _result is not null)
+        {
+            SelectAllTranslation();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Enter && !e.ShiftKey && !e.ControlKey && !e.AltKey && !e.MetaKey)
         {
             if (_result is null)
@@ -675,6 +689,13 @@ public sealed partial class AppView : Panel
             }
 
             e.Handled = true;
+            var selectedText = GetSelectedTranslation();
+            if (selectedText.Length > 0)
+            {
+                CopyText(selectedText, hideAfter: true);
+                return;
+            }
+
             var item = _selectedIndex >= 0 && _selectedIndex < _flatItems.Count
                 ? _flatItems[_selectedIndex]
                 : null;
@@ -684,13 +705,13 @@ public sealed partial class AppView : Panel
 
         if (ctrl && e.Key == Key.C)
         {
-            if (_result is null || _input.SelectionLength > 0)
+            if (_input.SelectionLength > 0 || _result is null)
             {
                 return;
             }
 
             e.Handled = true;
-            CopyText(_result.TranslatedText, hideAfter: false);
+            CopyTranslation(hideAfter: false);
             return;
         }
 
@@ -713,6 +734,7 @@ public sealed partial class AppView : Panel
             }
 
             _selectedIndex = next;
+            ClearTranslationSelection();
             EnsureSelectedChipVisible();
             InvalidateVisual();
             return;
@@ -844,15 +866,16 @@ public sealed partial class AppView : Panel
         }
 
         var inInput = new Rect(0, InputTop, LeftWidth, WindowHeight - InputTop).Contains(p);
-        if (!inInput)
+        var inResult = _translationTextRect.Contains(p);
+        if (!inInput && !inResult)
         {
             return false;
         }
 
         _ctxOpen = true;
         _ctxAnchor = p;
-        _ctxEditable = true;
-        _ctxHasSelection = _input.SelectionLength > 0;
+        _ctxEditable = inInput;
+        _ctxHasSelection = inInput ? _input.SelectionLength > 0 : HasTranslationSelection;
         _pressedId = null;
         FocusView();
         InvalidateVisual();
@@ -884,6 +907,20 @@ public sealed partial class AppView : Panel
         Focus();
         var region = HitTestRegion(p);
         _pressedId = region?.Id;
+
+        if (region is not null && region.Id == "result-text")
+        {
+            _pressedId = null;
+            if (_ctxOpen)
+            {
+                _ctxOpen = false;
+            }
+
+            BeginTranslationSelection(p);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
 
         if (region is null)
         {
@@ -919,6 +956,17 @@ public sealed partial class AppView : Panel
         base.OnMouseMove(e);
         var p = e.GetPosition(this);
 
+        if (_translationSelecting)
+        {
+            if (e.LeftButton)
+            {
+                UpdateTranslationSelection(p);
+                return;
+            }
+
+            _translationSelecting = false;
+        }
+
         if (_sliderDragging)
         {
             if (e.LeftButton)
@@ -937,6 +985,17 @@ public sealed partial class AppView : Panel
     {
         base.OnMouseUp(e);
         var p = e.GetPosition(this);
+
+        if (_translationSelecting)
+        {
+            if (e.Button == MouseButton.Left)
+            {
+                UpdateTranslationSelection(p);
+                _translationSelecting = false;
+            }
+
+            return;
+        }
 
         if (_sliderDragging)
         {

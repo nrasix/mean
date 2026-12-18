@@ -10,76 +10,75 @@ permissions:
   contents: write
 
 jobs:
-  publish-tauri:
+  release:
+    name: Create release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure GitHub release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --title "mean $TAG" \
+              --notes "Windows, macOS and Linux builds. See the README for details."
+          fi
+
+  build:
+    name: Build ${{ matrix.rid }}
+    needs: release
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            args: --target aarch64-apple-darwin
-          - platform: macos-latest
-            args: --target x86_64-apple-darwin
-          - platform: ubuntu-22.04
-            args: ""
-          - platform: windows-latest
-            args: ""
+          - os: windows-latest
+            rid: win-x64
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: macos-13
+            rid: osx-x64
+          - os: macos-latest
+            rid: osx-arm64
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev pkg-config
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          submodules: recursive
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          dotnet-version: "10.0.x"
 
-      - name: Cache Rust build
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
+      - name: Publish NativeAOT
+        run: dotnet publish src/Mean.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=true -o artifacts
 
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build and publish
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "mean ${{ github.ref_name }}"
-          releaseBody: "Windows, macOS and Linux builds. See the README for details."
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
-
-      - name: Package portable Windows build
-        if: matrix.platform == 'windows-latest'
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $source = "src-tauri/target/release/mean.exe"
-          $target = "mean-${{ github.ref_name }}-windows-x64-portable.zip"
-          Compress-Archive -Path $source -DestinationPath $target -Force
+          Remove-Item artifacts/*.dbg -ErrorAction SilentlyContinue
+          Compress-Archive -Path "artifacts/mean.exe" -DestinationPath "mean-${{ github.ref_name }}-windows-x64-portable.zip" -Force
 
-      - name: Upload portable Windows build
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
+      - name: Package (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cd artifacts
+          rm -f *.dbg
+          tar -czf "../mean-${GITHUB_REF_NAME}-${{ matrix.rid }}.tar.gz" .
+
+      - name: Upload release assets
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $asset = "mean-${{ github.ref_name }}-windows-x64-portable.zip"
-          gh release upload "${{ github.ref_name }}" $asset --clobber
+          shopt -s nullglob
+          for asset in mean-"${GITHUB_REF_NAME}"-*; do
+            gh release upload "${GITHUB_REF_NAME}" "$asset" --repo "${{ github.repository }}" --clobber
+          done

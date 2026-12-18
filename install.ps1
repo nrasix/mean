@@ -4,19 +4,19 @@
     Устанавливает mean из последнего GitHub Release.
 
 .DESCRIPTION
-    Скачивает установщик последнего релиза, проверяет SHA-256 по данным GitHub
-    и запускает тихую установку. По умолчанию ставится в профиль пользователя,
-    поэтому права администратора не требуются.
+    Скачивает портативную сборку для Windows, проверяет SHA-256 по данным GitHub
+    и распаковывает приложение в профиль пользователя. Права администратора
+    не требуются.
 
 .EXAMPLE
     irm https://raw.githubusercontent.com/nrasix/mean/master/install.ps1 | iex
 
 .EXAMPLE
-    .\install.ps1 -Version v1.0.0
+    .\install.ps1 -Version v1.2.0
 
 .NOTES
     Скрипт не требует API-токена. Публичный GitHub API имеет лимит запросов,
-    поэтому при массовой установке лучше скачать установщик напрямую со страницы Releases.
+    поэтому при массовой установке лучше скачать архив напрямую со страницы Releases.
 #>
 [CmdletBinding()]
 param(
@@ -51,41 +51,49 @@ try {
 }
 
 $asset = $release.assets |
-    Where-Object { $_.name -match "setup\.exe$" } |
+    Where-Object { $_.name -match "windows-x64-portable\.zip$" } |
     Select-Object -First 1
 
 if (-not $asset) {
-    throw "В релизе $($release.tag_name) не найден установщик *-setup.exe."
+    throw "В релизе $($release.tag_name) не найден архив *-windows-x64-portable.zip."
 }
 
-$installerPath = Join-Path $env:TEMP $asset.name
+$archivePath = Join-Path $env:TEMP $asset.name
 
 Write-Step "Скачиваю $($asset.name) ($([math]::Round($asset.size / 1MB, 2)) МБ)"
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $installerPath -UseBasicParsing
+Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archivePath -UseBasicParsing
 
 if ($asset.digest -and $asset.digest -match "^sha256:(?<hash>[0-9a-fA-F]{64})$") {
     Write-Step "Проверяю SHA-256"
     $expected = $Matches["hash"].ToUpperInvariant()
-    $actual = (Get-FileHash -Path $installerPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $actual = (Get-FileHash -Path $archivePath -Algorithm SHA256).Hash.ToUpperInvariant()
 
     if ($actual -ne $expected) {
-        Remove-Item -Path $installerPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path $archivePath -Force -ErrorAction SilentlyContinue
         throw "SHA-256 не совпадает. Ожидалось $expected, получено $actual. Установка отменена."
     }
 } else {
     Write-Warning "GitHub не вернул digest для файла — пропускаю проверку SHA-256."
 }
 
-Write-Step "Устанавливаю mean"
+$installDir = Join-Path $env:LOCALAPPDATA "Programs\mean"
+$stagingDir = Join-Path $env:TEMP ("mean-install-" + [guid]::NewGuid().ToString("N"))
 
-$process = Start-Process -FilePath $installerPath -ArgumentList "/S" -PassThru -Wait
-
-if ($process.ExitCode -ne 0) {
-    throw "Установщик завершился с кодом $($process.ExitCode)."
+Write-Step "Распаковываю в $installDir"
+try {
+    Expand-Archive -Path $archivePath -DestinationPath $stagingDir -Force
+    New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+    Copy-Item -Path (Join-Path $stagingDir "*") -Destination $installDir -Recurse -Force
+} finally {
+    Remove-Item -Path $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $archivePath -Force -ErrorAction SilentlyContinue
 }
 
-Remove-Item -Path $installerPath -Force -ErrorAction SilentlyContinue
+$exePath = Join-Path $installDir "mean.exe"
+if (-not (Test-Path $exePath)) {
+    throw "После распаковки не найден $exePath."
+}
 
 Write-Host ""
-Write-Host "Готово. mean установлен." -ForegroundColor Green
-Write-Host "Запустите приложение из меню «Пуск» или нажмите Shift+Alt+T."
+Write-Host "Готово. mean установлен: $exePath" -ForegroundColor Green
+Write-Host "Запустите mean.exe или нажмите Shift+Alt+T."

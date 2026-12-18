@@ -699,7 +699,7 @@ public sealed partial class AppView
             y += cardH + gap;
         }
 
-        Note("Новое сочетание применяется после сохранения.");
+        Note($"Новое сочетание применяется после сохранения. Если оно занято, используется {ShortcutFormat.Format(GlobalHotkey.FallbackShortcut)}.");
 
         // 2. Горячие клавиши
         SectionTitle("ГОРЯЧИЕ КЛАВИШИ");
@@ -708,6 +708,7 @@ public sealed partial class AppView
             [
                 ("Enter", "Скопировать и закрыть"),
                 ("Ctrl+C", "Скопировать без закрытия"),
+                ("Ctrl+A", "Выделить весь перевод"),
                 ("Ctrl+Enter", "Озвучить / остановить"),
                 ("Tab", "Сменить провайдера"),
                 ("↑ / ↓", "Выбрать слово"),
@@ -922,7 +923,9 @@ public sealed partial class AppView
         else
         {
             entries.Add(("copy", "Копировать", "Ctrl+C", Icons.Copy,
-                () => RunInputAction(() => _input.Copy(), "Скопировано"), !_ctxHasSelection));
+                () => CopyTranslation(hideAfter: false), !_ctxHasSelection));
+            entries.Add(("selectall", "Выделить всё", "Ctrl+A", Icons.TextSelect,
+                SelectAllTranslation, false));
         }
 
         var menuH = pad * 2 + entries.Count * itemH + entries.Count(e => e.Key == "divider") * dividerH;

@@ -25,7 +25,7 @@ esac
 rid="${os}-${arch}"
 echo "Сборка NativeAOT: ${rid}"
 
-dotnet publish mewui/Mean.csproj \
+dotnet publish src/Mean.csproj \
   -c Release \
   -r "$rid" \
   --self-contained true \

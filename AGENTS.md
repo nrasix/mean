@@ -1,157 +1,126 @@
-# AGENTS.md — Лаунчер-переводчик (Tauri v2 + React)
+# AGENTS.md — Лаунчер-переводчик mean (C# + MewUI)
 
-Настоящий файл — краткое руководство для AI-агентов и разработчиков. Актуальное описание продукта и инструкции — в `README.md`; техническая истина — в коде. Версия 1.0.0 — стабильный релиз.
+Настоящий файл — краткое руководство для AI-агентов и разработчиков. Актуальное описание продукта и инструкции — в `README.md`; техническая истина — в коде. Версия 1.2.0 — релиз портирования на MewUI / C# / NativeAOT.
 
 ## Что это за проект
 
 Кроссплатформенный (Windows / macOS / Linux) фоновый лаунчер-переводчик в стиле Spotlight / Command Palette.
-Работает как «stealth»-приложение: стартует скрытым в трее, вызывается глобальным шорткатом поверх всех окон, сразу переводит введённый текст без API-ключей.
-
-Референс поведения: лаунчер-переводчик в стиле Spotlight / Command Palette.
+Работает как «stealth»-приложение: стартует скрытым в трее (при `--background`), вызывается глобальным шорткатом поверх всех окон и сразу переводит введённый текст без API-ключей.
 
 ## Стек
 
 | Слой | Технологии |
 | --- | --- |
-| Ядро / системный слой | Tauri v2 (Rust) |
-| Фронтенд | React 19, TypeScript, Vite, Tailwind CSS, lucide-react |
-| HTTP в Rust | `reqwest` (`json`, `gzip`, `cookies`, `rustls-tls`) |
-| Async | `tokio` (`full`) |
-| Сериализация | `serde` (`derive`), `serde_json` |
-| Ошибки | `thiserror` |
-| Парсинг HTML | `regex` |
-| Плагины | `global-shortcut`, `clipboard-manager`, `store`, `single-instance`, `autostart`, опционально `positioner` |
+| Язык / рантайм | C# / .NET 10, NativeAOT |
+| UI | Aprillz.MewUI 0.23.0 (кастомная отрисовка через `IGraphicsContext`) |
+| Глобальные шорткаты | подмодуль `MewUI-Hotkeys` (`Nrasix.MewUI.Hotkeys`) |
+| HTTP | `HttpClient`, `SocketsHttpHandler` (cookies, gzip, timeout 10 с) |
+| Парсинг | `System.Text.Json`, `Regex` |
+| Настройки | JSON (`System.Text.Json` source generation) в `%APPDATA%/mean/settings.json` |
+| Шрифты | `Inter`, `Geist Mono` (встроенные ресурсы) |
 
-## Критические архитектурные правила
-
-1. **Все сетевые запросы к переводчикам — только в Rust через `reqwest`.** Из WebView (React) запросы запрещены: CORS, невозможность подменить `User-Agent` / `Referer`, риск блокировки. Фронтенд вызывает только Tauri-команды.
-2. **Окно — инструмент, а не приложение.** Стартует `visible: false`, живёт в трее, показывается по шорткату, скрывается по повторному шорткату / `Escape` / потере фокуса.
-3. **Никаких API-ключей.** Используются публичные веб-эндпоинты Google Translate (`translate.googleapis.com`) и Bing Translator (`bing.com/ttranslatev3`).
-4. **Один контракт данных для всех провайдеров.** Google и Bing нормализуются в общие модели `TranslationRequest` / `TranslationResponse`; UI не знает о различиях провайдеров.
-5. **Устойчивость к rate-limit.** При `429` / капче Google — сначала fallback на extension-эндпоинт Google, затем на Bing. В UI провайдер всегда отображается как `Google` или `Bing`, без технических суффиксов.
-6. **Шорткаты обрабатываются только по `ShortcutState::Pressed`**, иначе будет двойное срабатывание на `Released`.
-7. **Фронтенд не доверяет порядку ответов.** Debounce + проверка актуальности `requestId`, чтобы устаревшие ответы не перезатирали свежие.
-
-## Планируемая структура проекта
+## Структура проекта
 
 ```
 .
-├── src/                          # React-фронтенд
-│   ├── components/
-│   │   ├── Toolbar.tsx           # drag-region, языки, провайдер, настройки
-│   │   ├── InputPanel.tsx        # левая колонка ввода
-│   │   ├── ResultList.tsx        # правая колонка: перевод, фонетика, словарь, ↑/↓
-│   │   ├── SettingsModal.tsx     # настройки (store), автозапуск, горячие клавиши
-│   │   ├── ShortcutRecorder.tsx  # запись нового глобального шортката
-│   │   ├── ContextMenu.tsx       # собственное контекстное меню (cut/copy/paste)
-│   │   └── Tooltip.tsx           # единый слой стилизованных подсказок
-│   ├── hooks/
-│   │   ├── useWindowShortcutEvents.ts  # listen('app:shortcut-opened'), Escape → hide
-│   │   └── useDebounce.ts              # задержка 150–800 мс, requestId
-│   ├── App.tsx
-│   └── ...
-├── src-tauri/
-│   ├── src/
-│   │   ├── lib.rs                # сборка приложения, плагины, состояние, tray
-│   │   ├── commands.rs           # translate_text, fetch_tts_audio, update_global_shortcut
-│   │   ├── shortcut.rs           # глобальные шорткаты, toggle_translator_window
-│   │   ├── tray.rs               # иконка и меню трея
-│   │   └── translator/
-│   │       ├── models.rs         # общие модели данных
-│   │       ├── client.rs         # общий reqwest-клиент (UA, cookies, gzip, timeout 10s)
-│   │       ├── google.rs         # Google
-│   │       ├── bing.rs           # Bing + кэш токена
-│   │       └── tts.rs            # Google TTS → MP3 bytes
-│   ├── capabilities/default.json # разрешения окна / clipboard / shortcut / store
-│   ├── tauri.conf.json
-│   └── Cargo.toml
+├── src/                          # Основной проект Mean.csproj
+│   ├── Program.cs                # Точка входа, трей, --background, --self-test
+│   ├── Models.cs                 # Общие модели, TextUtil, DictionaryFlattening
+│   ├── Languages.cs              # Список языков и подписи
+│   ├── Settings.cs               # AppSettings, SettingsStore, ShortcutFormat
+│   ├── Theme.cs                  # Palette, Fonts, Icons, Draw, Ui
+│   ├── SelfTest.cs               # Проверки без запуска UI (--self-test)
+│   ├── Services/
+│   │   ├── TranslationService.cs # Google, Bing, TTS-запросы
+│   │   ├── TtsPlayer.cs          # Воспроизведение MP3 (MCI / внешний плеер)
+│   │   ├── GlobalHotkey.cs       # Регистрация глобального шортката + fallback
+│   │   ├── AutostartService.cs   # Автозапуск (реестр / XDG / LaunchAgent)
+│   │   └── SystemClipboard.cs    # Копирование в системный буфер
+│   ├── Views/
+│   │   ├── TranslatorWindow.cs   # Окно 760×480, без рамки, поверх всех
+│   │   ├── AppView.cs            # Состояние, ввод, клавиатура, мышь, toolbar
+│   │   ├── AppView.Result.cs     # Отрисовка перевода, выделение текста
+│   │   └── AppView.Overlays.cs   # Настройки, select, контекстное меню, тосты
+│   ├── Assets/                   # Иконки и шрифты (embedded resources)
+│   ├── Mean.csproj
+│   └── app.manifest
+├── MewUI-Hotkeys/                # Git-подмодуль библиотеки глобальных шорткатов
+├── build.sh                      # Локальная NativeAOT-сборка в artifacts/
+├── install.ps1                   # Установка портативной Windows-сборки
 ├── .github/workflows/
-│   ├── ci.yml                    # fmt, clippy, tests, frontend build для PR
-│   ├── release.yml               # сборка релиза по тегу + portable zip
-│   └── winget.yml                # публикация манифеста в winget-pkgs
-├── winget/manifests/             # манифест nrasix.Mean
-├── docs/signpath-workflow.example.yml  # шаблон подписи Windows
-├── install.ps1                    # установка последнего релиза одной командой
-├── README.md
-├── README.ru.md                   # русская версия README
-├── inst.md                        # настройка репозитория, CI, релизов
-├── LICENSE
-└── AGENTS.md
+│   ├── ci.yml                    # build + self-test для PR
+│   └── release.yml               # NativeAOT-сборки по тегу v*
+├── README.md / README.ru.md
+├── AGENTS.md
+├── inst.md
+└── LICENSE
 ```
+
+## Критические архитектурные правила
+
+1. **Все сетевые запросы — в `TranslationService` через `HttpClient`.** UI не ходит в сеть напрямую.
+2. **Окно — инструмент, а не приложение.** Фиксированный размер `760×480`, без рамки, `Topmost`, без иконки в панели задач. Скрывается по повторному шорткату, `Escape`, потере фокуса (кроме перетаскивания) и копированию с закрытием.
+3. **Никаких API-ключей.** Используются публичные веб-эндпоинты Google Translate (`translate.googleapis.com`) и Bing Translator (`bing.com/ttranslatev3`).
+4. **Один контракт данных.** Google и Bing нормализуются в `TranslationResponse`; UI не зависит от провайдера.
+5. **Устойчивость к rate-limit.** При `429` / капче Google — fallback на extension-эндпоинт Google (`client=dict-chrome-ex`), затем на Bing. В UI провайдер отображается как `Google` или `Bing`.
+6. **Порядок ответов.** Debounce 150–800 мс + проверка актуальности `requestId`, устаревшие ответы не перезатирают свежие.
+7. **Состояние — в экземплярах классов** (`AppView`, `TranslatorWindow`), без глобальных `static mut`-подобных костылей.
 
 ## Ключевые технические детали
 
-### Rust / переводчики
+### Переводчики и TTS
 
-- **Общий клиент** (`translator/client.rs`): `User-Agent` современного Chrome, `cookie_store(true)`, `gzip(true)`, `native-tls`, timeout 10 с. Хранить как управляемое состояние, а не создавать на каждый запрос. `native-tls` обязателен: с TLS-отпечатком rustls Google отвечает `429` на `client=gtx`.
-- **Google** — `GET /translate_a/single` с `client=gtx`, `sl`, `tl`, `dt=t`, `dt=bd`, `dt=rm`, `dj=1`, `q`. Ответ: склеить `sentences[].trans`, взять `sentences[].src_translit` в `phonetic`, `dict[]` → `Vec<DictionaryEntry>`. Благодаря `native-tls` GTX доступен штатно. Если он всё же ответит `429`/капчей, автоматически повторяем через `GET /translate_a/t?client=dict-chrome-ex` на том же хосте: ответ `["текст"]` или `[["текст","en"]]`, словаря и фонетики нет, но перевод и определённый язык доступны.
-- **Bing** — `BingTokenCache` под `tokio::sync::RwLock` с `ig`, `iid`, `key`, `token`, `expiry`. Токен достаётся из HTML `https://www.bing.com/translator` регулярками (`IG`, `data-iid`, `params_AbusePreventionHelper`). Перевод — `POST /ttranslatev3` form-urlencoded. При `401` / пустом ответе — сброс кэша, один повтор.
-- **Авто-цель** (`target_lang == "auto"`): если во входном тексте кириллица — переводить на `en`, иначе на `ru`.
-- **TTS** — `fetch_tts_audio(text, lang)` → `Vec<u8>` MP3 из `translate.googleapis.com/translate_tts`, воспроизведение во фронтенде через `Audio`.
-- Все команды возвращают `Result<T, String>`; ошибки — человекочитаемые, без паник в рантайме.
+- `TranslationService`: общий `HttpClient` с `CookieContainer`, `AutomaticDecompression = All`, timeout 10 с, `User-Agent` Chrome.
+- **Google** — `GET /translate_a/single` с `client=gtx`, `sl`, `tl`, `dt=t`, `dt=bd`, `dt=rm`, `dj=1`, `q`. Ответ: `sentences[].trans` → перевод, `sentences[].src_translit` → фонетика, `dict[]` → словарь. При ошибке с `ShouldFallback` — `GET /translate_a/t?client=dict-chrome-ex`, затем Bing.
+- **Bing** — `BingProvider` с кэшем токена (`IG`, `IID`, `key`, `token`, expiry) из HTML `https://www.bing.com/translator`; перевод — `POST /ttranslatev3` form-urlencoded; при `401` / пустом ответе — сброс кэша и повтор.
+- **Авто-цель** (`target_lang == "auto"`): в `AppView` выбирается через `TextUtil.ResolveTargetLang` (кириллица → второй язык, иначе родной); в `TranslationService` запасное правило: кириллица → `en`, иначе `ru`.
+- **TTS** — `FetchTtsAudioAsync` → MP3 из `translate.googleapis.com/translate_tts` частями до 180 символов; `TtsPlayer` играет через MCI на Windows или внешний плеер (`ffplay`/`mpv`/`vlc`/`mpg123`) на остальных ОС.
+- Ошибки — через `TranslateException` с `TranslateErrorKind`; в UI показываются человекочитаемым текстом.
 
 ### Окно и системная интеграция
 
-- `tauri.conf.json`: `760×480`, `decorations: false`, `transparent: false`, `alwaysOnTop: true`, `center: true`, `skipTaskbar: true`, `devtools: false`, `visible: false`.
-- `toggle_translator_window`: если скрыто/не в фокусе — `center` + `unminimize` + `show` + `set_focus` и событие `app:shortcut-opened`; если видимо и в фокусе — `hide`. Основной шорткат по умолчанию — `Shift+Alt+T`, резервный — `CommandOrControl+Shift+Space`.
-- `app:shortcut-opened` — сигнал фронтенду сфокусировать ввод; `app:window-hidden` — сигнал очистить сессию (ввод и перевод). Автоматический перевод буфера обмена отсутствует.
-- `WindowEvent::Focused(false)` → `hide`, но если окно только что двигали, скрытие откладывается до завершения перетаскивания (`DRAG_GRACE`, `DRAG_POLL`), чтобы drag не оставлял окно открытым навсегда.
-- `update_global_shortcut(old, new)`: `unregister` старого + `register` нового на лету, без перезапуска.
-- Трей: левый клик = toggle окна; меню — «Открыть», «Настройки», «Выход».
-- Автозапуск: `tauri-plugin-autostart` + переключатель в настройках; состояние синхронизируется с системой при старте.
+- `TranslatorWindow`: `760×480`, `Borderless`, `Topmost`, `ShowInTaskbar = false`, старт по центру. На Windows — прозрачность и скруглённый контейнер `Border` с радиусом 10.
+- `Program`: `--self-test` запускает `SelfTest.Run()` без UI; `--background` стартует скрытым в трее. Трей: левый клик — toggle окна, меню — «Открыть», «Настройки», «Показать или скрыть», «Выход».
+- Скрытие по `Deactivated` откладывается на `350 мс`, если окно только что перетаскивали (`LastDragActivityUtc`, `DispatcherTimer`).
+- Глобальный шорткат по умолчанию — `Shift+Alt+T`, резервный — `CommandOrControl+Shift+Space` (`Ctrl+Shift+Space` / `Cmd+Shift+Space`). `GlobalHotkey.Apply` перерегистрирует шорткат на лету и откатывается на резервный, если сочетание занято/неподдерживаемо. Платформенные провайдеры в `MewUI-Hotkeys`: Win32 `RegisterHotKey`, macOS Carbon, Linux X11 `XGrabKey` (Wayland не поддерживается).
+- Автозапуск: `AutostartService` — реестр Windows (`HKCU\...\Run`), XDG autostart на Linux, LaunchAgent на macOS; всегда с флагом `--background`. Состояние синхронизируется при старте.
 
-### Кроссплатформенные нюансы
+### UI / UX-правила
 
-- **macOS**: `ActivationPolicy::Accessory` (нет иконки в Dock, работа поверх fullscreen).
-- **Windows**: кратковременно сбросить/установить `always_on_top` перед `set_focus`, чтобы обойти ограничение `SetForegroundWindow` для фонового процесса.
-- **Linux**: проверить X11; для Wayland предусмотреть запуск с флагом `--toggle` через системные шорткаты DE. Повторный запуск перехватывается `single-instance` и переключает окно вместо создания второго процесса.
-
-## UI / UX-правила
-
-- Компоновка: сверху `Toolbar` (drag-область, языки, провайдер, настройки), ниже две колонки — `InputPanel` слева и `ResultList` справа.
-- Управление полностью с клавиатуры: шорткат → ввод → debounce → Enter копирует и скрывает окно.
-- `Ctrl+C` копирует без скрытия; `Ctrl+Enter` — озвучка / остановка озвучки (toggle, иконка `Square` при воспроизведении); `Ctrl+U` — очистить ввод; `Tab` — смена провайдера; `Escape` — скрыть.
-- `↑` / `↓` — навигация по словарным статьям, `Enter` — копировать выбранное и закрыть.
-- Подсказки хоткеев живут только в `SettingsModal` (раздел «Горячие клавиши»), а не в постоянной нижней панели.
-- Закрепление окна не поддерживается: автоскрытие по потере фокуса всегда активно (кроме перетаскивания).
-- Аудио обязательно останавливается при потере фокуса, `visibilitychange`, `Escape` и копировании с закрытием окна.
-- Автофокус при каждом открытии окна (любым способом) и полная очистка сессии при скрытии: ввод и перевод не переносятся между открытиями.
-- Нативное контекстное меню WebView отключено, вместо него — собственное меню с «Вырезать / Копировать / Вставить / Выделить всё» (`ContextMenu`, clipboard-manager). DevTools в релизе заблокированы (`devtools: false` + перехват горячих клавиш).
-- Всплывающие подсказки — собственный `TooltipLayer` по атрибутам `data-tooltip` / `data-tooltip-keys`, без нативных `title`.
-- Никаких тяжёлых зависимостей и анимаций: приложение должно оставаться лёгким (цель релиза ~8–12 МБ, минимальное потребление памяти).
-- Стили — Tailwind; иконки — `lucide-react`. Тема строго монохромная (в духе `G:\Project\avolt`): canvas `#050506`, surface `#08080a`, raised `#0e0e11`, ink `#f5f5f7`, границы `white/10%` и `white/18%`. Без цветных акцентов; активные элементы — белая инверсия. Текст светлый и достаточно контрастный, не «тусклый».
-- Выпадающие списки — собственный `Select` (`createPortal`, клавиатура и подсветка активного пункта), а не нативный `<select>`; стилистика — тёмная графитовая панель с тонкой границей.
-- Шрифты: `Inter Variable` для интерфейса, `Geist Mono Variable` для цифр, шорткатов, языковых кодов и метаданных. Подключены локально через `@fontsource-variable/*`.
-- Окно полностью непрозрачное, без внешней прозрачной рамки и скруглений контейнера. Сверху — компактная drag-область.
-- Во время перетаскивания окна автоскрытие по `Focused(false)` откладывается (защитное окно `DRAG_GRACE`), а после завершения перетаскивания окно скрывается по клику снаружи, как обычно.
+- Компоновка: сверху `Toolbar` (drag-область, языки, провайдер, настройки), ниже две колонки — ввод слева (`MultiLineTextBox`) и результат справа (кастомная отрисовка).
+- Размер шрифта перевода равен размеру ввода (`InputFontSize = 19`, вес `SemiBold`, межстрочный `1.3`).
+- Перевод можно выделять мышью: `HitTestPoint` / `GetRangeBounds` у `ITextLayout`, состояние выделения хранится в `AppView.Result.cs`. Копируется выделенный фрагмент, а если его нет — весь перевод. Выделение сбрасывается при изменении ввода/результата/сбросе сессии.
+- Клавиатура: `Enter` — копировать выделенный фрагмент / выбранное слово словаря / весь перевод и скрыть окно; `Ctrl+C` — копировать без скрытия; `Ctrl+A` — выделить весь перевод (когда фокус не в поле ввода); `Ctrl+Enter` — TTS toggle; `Ctrl+U` — очистить ввод; `Tab` — сменить провайдера; `↑`/`↓` — навигация по словарю; `Escape` — скрыть окно.
+- Подсказки хоткеев перечислены в настройках (`LayoutSettingsBody`, раздел «ГОРЯЧИЕ КЛАВИШИ») и всплывают через `Region.Tip` / `TipKeys` (`DrawTooltip`).
+- Аудио останавливается при потере фокуса, скрытии окна, `Escape` и копировании с закрытием.
+- При показе окна автофокус на вводе с выделением текста; при скрытии сессия очищается.
+- Контекстное меню собственное: в поле ввода — вырезать / копировать / вставить / выделить всё; в результате — копировать / выделить всё.
+- Тема строго монохромная: canvas `#050506`, surface `#08080a`, raised `#0e0e11`, modal `#0b0b0d`, ink `#f5f5f7`, границы `white/10%` и `white/18%`. Активные элементы — белая инверсия.
+- Шрифты: `Inter` для интерфейса, `Geist Mono` для кодов/метаданных; встроены в сборку.
+- Никаких тяжёлых зависимостей и анимаций: только `Aprillz.MewUI` и подмодуль `MewUI-Hotkeys`.
 
 ## Команды
 
 ```bash
-npm install
-npm run dev              # только фронтенд (без Tauri)
-npm run tauri dev        # полная разработка
-npm run tauri build      # релизная сборка
-npm run build            # сборка фронтенда (проверка TS)
-cd src-tauri && cargo check
-cd src-tauri && cargo test
+dotnet run --project src/Mean.csproj
+dotnet build src/Mean.csproj -c Release
+dotnet run --project src/Mean.csproj -- --self-test
+./build.sh                               # NativeAOT publish в artifacts/
 ```
 
 ## Конвенции разработки
 
 - **Язык интерфейса и комментариев** — русский; имена кода — английский.
-- **Порядок этапов обязателен.** Не начинать следующий этап, пока не выполнен критерий готовности текущего.
-- **Не ослаблять проверки ради «зелёного» результата**: не удалять тесты, не добавлять `@ts-ignore` / `#[allow(...)]` без причины.
-- **Rust-ошибки** — через `thiserror`, наружу в Tauri — `String` с понятным сообщением.
-- **Сетевые тесты** (`cargo test`) могут зависеть от доступности интернета: помечать их `#[ignore]` при необходимости и запускать явно.
-- **Парсинг ответов переводчиков** — терпимый к изменениям: отсутствующие поля → `None`/пустые коллекции, не паника.
-- **Состояние приложения** — через `tauri::State` / `manage`, без глобальных `static mut`.
-- **Фронтенд** — функциональные компоненты, хуки, строгая типизация; вызовы бэкенда через `invoke` и типизированные обёртки.
-- **Конфигурация** — только через `tauri-plugin-store` (`settings.json`), не хардкодить пользовательские настройки в UI.
-- **Git**: атомарные коммиты по шагам этапов; сообщения в повелительном наклонении.
+- **Не ослаблять проверки ради «зелёного» результата**: не удалять тесты, не добавлять `#pragma warning disable` / `[SuppressMessage]` без причины.
+- **Новые проверки** добавлять в `SelfTest.cs` и запускать `--self-test`.
+- **Парсинг ответов переводчиков** — терпимый к изменениям: отсутствующие поля → `null`/пустые коллекции, без паник.
+- **Фронтенд/UI** — функциональные методы, строгая типизация, кастомная отрисовка через `Draw.*`.
+- **Конфигурация** — только через `SettingsStore` (`settings.json`), не хардкодить пользовательские настройки в UI.
+- **Git**: коммиты только по явному разрешению пользователя.
 
 ## Definition of Done
 
-- `cargo check` и `npm run build` проходят без ошибок; релевантные тесты — зелёные.
+- `dotnet build src/Mean.csproj -c Release` и `dotnet run --project src/Mean.csproj -- --self-test` проходят без ошибок.
 - Приложение работает по «горячему» сценарию: шорткат → ввод → перевод → Enter → копирование и скрытие.
-- Нет сетевых запросов из WebView; нет API-ключей; нет регрессий по скорости открытия окна.
+- Нет сетевых запросов из UI-слоя в обход `TranslationService`; нет API-ключей; нет регрессий по скорости открытия окна.
+- README (EN/RU) и этот файл соответствуют текущей реализации и дефолтным шорткатам.

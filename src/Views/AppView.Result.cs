@@ -11,8 +11,126 @@ public sealed partial class AppView
     private Rect[] _chipRects = [];
     private int[] _chipIndices = [];
 
+    private ITextLayout? _translationLayout;
+    private Point _translationOrigin;
+    private Rect _translationTextRect = Rect.Empty;
+    private int _translationSelectionAnchor = -1;
+    private int _translationSelectionStart = -1;
+    private int _translationSelectionEnd = -1;
+    private bool _translationSelecting;
+
+    private bool HasTranslationSelection =>
+        _translationSelectionStart >= 0 && _translationSelectionEnd > _translationSelectionStart;
+
+    private (int Start, int Length) TranslationSelection
+    {
+        get
+        {
+            if (!HasTranslationSelection || _result is null)
+            {
+                return (0, 0);
+            }
+
+            var end = Math.Min(_translationSelectionEnd, _result.TranslatedText.Length);
+            var start = Math.Clamp(_translationSelectionStart, 0, end);
+            return (start, Math.Max(0, end - start));
+        }
+    }
+
+    private string GetSelectedTranslation()
+    {
+        if (_result is null || !HasTranslationSelection)
+        {
+            return string.Empty;
+        }
+
+        var (start, length) = TranslationSelection;
+        return length > 0 ? _result.TranslatedText.Substring(start, length) : string.Empty;
+    }
+
+    private void ClearTranslationSelection()
+    {
+        _translationSelectionAnchor = -1;
+        _translationSelectionStart = -1;
+        _translationSelectionEnd = -1;
+        _translationSelecting = false;
+    }
+
+    private void SelectAllTranslation()
+    {
+        if (_result is null)
+        {
+            return;
+        }
+
+        _translationSelectionAnchor = 0;
+        _translationSelectionStart = 0;
+        _translationSelectionEnd = _result.TranslatedText.Length;
+        _translationSelecting = false;
+        InvalidateVisual();
+    }
+
+    private int HitTestTranslation(Point p)
+    {
+        if (_translationLayout is null || _result is null || _translationTextRect.IsEmpty)
+        {
+            return -1;
+        }
+
+        var local = new Point(
+            Math.Clamp(p.X - _translationOrigin.X, 0, _translationTextRect.Width),
+            Math.Clamp(p.Y - _translationOrigin.Y, 0, _translationTextRect.Height));
+        var hit = _translationLayout.HitTestPoint(local);
+        return Math.Clamp(hit.InsertionIndex, 0, _result.TranslatedText.Length);
+    }
+
+    private void BeginTranslationSelection(Point p)
+    {
+        var index = HitTestTranslation(p);
+        if (index < 0)
+        {
+            return;
+        }
+
+        _translationSelectionAnchor = index;
+        _translationSelectionStart = index;
+        _translationSelectionEnd = index;
+        _translationSelecting = true;
+    }
+
+    private void UpdateTranslationSelection(Point p)
+    {
+        if (!_translationSelecting || _translationSelectionAnchor < 0)
+        {
+            return;
+        }
+
+        var index = HitTestTranslation(p);
+        if (index < 0)
+        {
+            return;
+        }
+
+        _translationSelectionStart = Math.Min(_translationSelectionAnchor, index);
+        _translationSelectionEnd = Math.Max(_translationSelectionAnchor, index);
+        InvalidateVisual();
+    }
+
+    private void CopyTranslation(bool hideAfter)
+    {
+        if (_result is null)
+        {
+            return;
+        }
+
+        var selected = GetSelectedTranslation();
+        CopyText(selected.Length > 0 ? selected : _result.TranslatedText, hideAfter);
+    }
+
     private void DrawResultPanel(IGraphicsContext context)
     {
+        _translationLayout = null;
+        _translationTextRect = Rect.Empty;
         var dpi = Dpi;
         Draw.Text(context, "ПЕРЕВОД", new Rect(ResultContentX, ContentY, 150, HeaderHeight),
             10, Palette.Zinc400, weight: FontWeight.Medium, mono: true, letterSpacing: 1.6, dpi: dpi);
@@ -179,13 +297,34 @@ public sealed partial class AppView
 
         var actionW = 58.0;
         var transW = width - 8 - actionW;
-        var transLineHeight = 26 * 1.3;
-        var transH = Math.Max(transLineHeight, Draw.Measure(result.TranslatedText, 26, FontWeight.SemiBold,
-            letterSpacing: -0.26, maxWidth: transW, wrapping: TextWrapping.Wrap,
-            lineHeight: transLineHeight, dpi: dpi).Height);
-        Draw.Text(context, result.TranslatedText, new Rect(x, y, transW, transH),
-            26, Palette.Ink, weight: FontWeight.SemiBold, letterSpacing: -0.26,
-            wrapping: TextWrapping.Wrap, vertical: TextAlignment.Top, lineHeight: transLineHeight, dpi: dpi);
+        var transSize = InputFontSize;
+        var transLineHeight = transSize * 1.3;
+        var transLetterSpacing = -transSize * 0.01;
+        _translationLayout = Draw.Layout(result.TranslatedText, transSize, FontWeight.SemiBold, false,
+            transLetterSpacing, transW, TextWrapping.Wrap, TextAlignment.Left, dpi,
+            TextTrimming.None, transLineHeight);
+        var transH = Math.Max(transLineHeight, _translationLayout.MeasuredSize.Height);
+        _translationOrigin = new Point(x, y);
+        _translationTextRect = new Rect(x, y, transW, transH);
+
+        if (HasTranslationSelection)
+        {
+            var (selStart, selLength) = TranslationSelection;
+            if (selLength > 0)
+            {
+                var bounds = new List<Rect>();
+                _translationLayout.GetRangeBounds(selStart, selLength, bounds);
+                foreach (var bound in bounds)
+                {
+                    context.FillRectangle(new Rect(x + bound.X, y + bound.Y, bound.Width, bound.Height),
+                        Palette.White(0.20));
+                }
+            }
+        }
+
+        var textOptions = new TextDrawOptions(Palette.Ink);
+        context.Text.Draw(_translationLayout, new Point(x, y), in textOptions);
+        AddRegion("result-text", _translationTextRect, cursor: CursorType.IBeam);
 
         var ttsRect = new Rect(x + width - actionW, y + 4, 28, 28);
         var copyRect = new Rect(ttsRect.Right + 2, y + 4, 28, 28);
@@ -218,8 +357,8 @@ public sealed partial class AppView
 
         Draw.IconCentered(context, Icons.Copy, copyRect, 16,
             copyHover ? Colors.White : Palette.Zinc400, 1.8);
-        AddRegion("copy-result", copyRect, click: () => CopyText(result.TranslatedText, hideAfter: false),
-            tip: "Копировать перевод", tipKeys: "Ctrl+C");
+        AddRegion("copy-result", copyRect, click: () => CopyTranslation(hideAfter: false),
+            tip: HasTranslationSelection ? "Копировать выделенное" : "Копировать перевод", tipKeys: "Ctrl+C");
 
         y += transH;
 

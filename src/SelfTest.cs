@@ -1,4 +1,5 @@
 using System.Text;
+using Nrasix.MewUI.Hotkeys;
 
 namespace Mean;
 
@@ -42,6 +43,13 @@ public static class SelfTest
 
         var shortcut = ShortcutFormat.Format("CommandOrControl+Shift+A");
         Check("формат шортката", shortcut == $"{(ShortcutFormat.IsMac ? "Cmd" : "Ctrl")} + Shift + A");
+
+        var defaultShortcut = GlobalHotkey.TryParse(new AppSettings().MainShortcut);
+        Check("шорткат: основной по умолчанию",
+            defaultShortcut is { Key: HotkeyKey.T, Modifiers: HotkeyModifiers.Shift | HotkeyModifiers.Alt });
+        var fallbackShortcut = GlobalHotkey.TryParse(GlobalHotkey.FallbackShortcut);
+        Check("шорткат: резервный разбирается",
+            fallbackShortcut is not null && fallbackShortcut.Key == HotkeyKey.Space);
 
         var longText = string.Join(" ", Enumerable.Repeat("слово", 80));
         var chunks = TranslationService.SplitText(longText, 180);
