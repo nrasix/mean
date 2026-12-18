@@ -1,0 +1,3 @@
+[submodule "MewUI-Hotkeys"]
+	path = MewUI-Hotkeys
+	url = git@github.com:nrasix/MewUI-Hotkeys.git
